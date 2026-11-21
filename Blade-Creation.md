@@ -47,11 +47,7 @@ The four idea types are the heart of the system. Every driver (`SDataDriver::unk
 
 ## Randomness
 
-All random numbers of the game come from one Mersenne Twister (MT19937, `mm::mtl::MTRand`) kept in `ml_rand.cpp` (`src/libs/monolib_mm/source/util/ml_rand.cpp`), seeded once at start-up from the system tick. `ml::mtRand()` returns the generator output shifted right by one, `ml::mtRand(n)` returns `mtRand() % n` (0 when `n` is 0), and `ml::mtRandf1/2/3` return floats scaled by 1 / 4294967295 (`mtRandf2` uses 0.999999 / 4294967295 so that 1.0 is never reached).
-
-`GfBladeManager::getRandom(max)` and `getRandomF1()` simply forward to `mtRand(max)` and `mtRandf2()`. These are the functions blade creation is expected to use.
-
-One detail that matters for anyone who reasons about the generator: at the end of every `GfManager::update` the game times the frame with a `ml::TimeCount` and then calls `ml::mtRandf1()` `(lap clock & 0xf)` times, which burns 0 to 15 numbers from the same generator every frame (`src/application/BF2/gf/gf_manager.cpp`). The state of the generator is therefore tied to frame timing, not only to the seed.
+Blade creation draws from the game's single shared Mersenne Twister through `GfBladeManager::getRandom(max)` and `getRandomF1()`, which simply forward to `ml::mtRand(max)` and `ml::mtRandf2()`. How that generator works, how it is seeded from the system tick, and why its outcomes cannot be steered (it is reseeded at framework start-up and burns 0 to 15 extra numbers every frame) is described in [[Random-Numbers]].
 
 ## Save data used by creation
 

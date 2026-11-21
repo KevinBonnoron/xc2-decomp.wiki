@@ -28,6 +28,7 @@ The pages describe BDAT tables by **name and column only**, never by content, an
 - [[Engine-Overview]]: libraries and their roles, boot, the framework managers, what one frame does, the game manager and its event bus.
 - [[BDAT-Data]]: how every table is read: file format, ids and rows, value types, flags, loading, the 413 table ids and the typed accessors.
 - [[Save-Data]]: the save records (`SDataGame` and friends), game flags, files and slots, saving, loading, new game versus continue.
+- [[Random-Numbers]]: the shared Mersenne Twister, its seeding from the system tick, the per-frame stirring, and why random outcomes such as the rare Blade group cannot be manipulated.
 
 **Systems**
 - [[Blade-Creation]]: core crystal resonance, the six-page screen, ideas and boosters, the pity counters in the save, and what is not decompiled yet (the draw itself).

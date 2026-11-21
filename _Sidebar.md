@@ -5,6 +5,7 @@
 - [[BDAT-Data]]
 - [[Save-Data]]
 
+- [[Random-Numbers]]
 **Systems**
 - [[Blade-Creation]]
 - [[Battle-System]]
