@@ -93,7 +93,7 @@ Crystals and boosters come from `GfBdatItem` (`src/application/BF2/gf/data/gf_bd
 
 ## The result object
 
-`GfBladeCreateInfo` / `GfBladeCreate` (`src/application/BF2/gf/game/blade/gf_blade_create.h`). The layout is only partly reconstructed. Offsets from the header (roles inferred): `0x00` driver, `0x04` core crystal, `0x08` list of boosters (up to 128), `0x210` idea levels added by the boosters, `0x244` flag "rare result", `0x27c` text id of the Blade name, `0x32c` text id used when the result is rare, `0xa3a` flag "result valid", `0xa4c` rare Blade of the result (non-zero means a rare Blade). The object is a bit more than `0xa50` bytes.
+`GfBladeCreateInfo` / `GfBladeCreate` (`src/application/BF2/gf/game/blade/gf_blade_create.h`). The layout is now complete (size `0xa58`, every member group checked by a `static_assert`; roles inferred): `0x00` driver, `0x04` core crystal, `0x08` list of boosters (up to 128), `0x210` idea levels added by the boosters, `0x244` flag "rare result", `0x248`/`0x258` two short lists (the second receives the two "silhouette" candidates shown during the animation), `0x268` onwards race, gender, weapon type, weapon, attribute and name, then a full copy of the future Blade (model, voice, arts, skills, field skills, trust quests, favourites), `0xa3a` flag "result valid", `0xa3c` crystal kind, `0xa40` chosen idea category, `0xa4c` rare Blade of the result (non-zero means a rare Blade), `0xa50` power (0 to 15) of a generated common Blade.
 
 Matched functions:
 
@@ -105,26 +105,39 @@ Matched functions:
 - `GfBladeCreate::getResultBlade(SDataBlade &)`: false when the result is not valid, otherwise calls `setupSDataBlade` to fill the save-data record and returns true.
 - `GfBladeCreateInfo::getBladeName`: picks the Blade name from the common Blade name table, or from the driver name table when the result is flagged rare, using the text ids above.
 - `GfBladeCreate::clear`: calls `GfBladeCreateInfo::clear`.
+- `GfBladeCreateInfo::GfBladeCreateInfo()` and `GfBladeCreateInfo::clear()`: construct and reset every member (the game has only the base-object constructor symbol, so the constructor is defined inline).
+- `GfBladeCreate::setupSDataBlade(SDataBlade &, const GfBladeCreateInfo &)`: copies the result into the save record of the new Blade.
 
 A created Blade ends up as an `SDataBlade` record (see [[Drivers-Blades-Party]] and `src/application/BF2/gf/data/gf_data_blade.h`). Valid Blade ids run from 1001 to 1422: `GfDataBlade::isValid(blade)` is `blade - 1001 < 422`, and `SDataGame` holds 422 Blade records.
 
-## Not decompiled yet
+## How the draw works
 
-These functions exist in the executable but have no matched definition in `src/` at the snapshot above. Nothing about their behaviour is known from the wiki's sources.
+**Status.** The draw function `gf::GfBladeCreate::createBladeNewVersion()` (`0x7100302848`, 5,132 bytes) and its four local helpers are **not matched yet**: the steps below come from reading their machine code and pseudo code, not from byte-identical source, so details may still change. Only the pity-column point (step 8) rests on matched code.
+
+Inputs: the driver, the core crystal, the boosters (and their idea levels). Per save: the rare Blade group (1 to 5, rolled once at new game, see [[Random-Numbers]]), the assure point counter and the assure count.
+
+1. **Crystal kind.** 2 when the crystal's row in the item crystal list has a `BladeID`, else 1 when it has a `CommonID`, else 0. A kind-2 crystal gives exactly that Blade (alias 1022 becomes 1050 when 1050 is in the party; if the Blade cannot be activated the draw stops without a result). Nothing else is rolled.
+2. **Pity points.** For kinds 0 and 1, `GfDataBladeCreate::addAssurePoint` adds the crystal's `AssureP` value.
+3. **Idea category.** With boosters, the category of the **first** booster. Without, a uniformly random one among the driver's idea categories that share the highest level.
+4. **Rare attempt.** Only when `crystal.RareTableProb > mtRand(100) + 1`, so the attempt chance is `(RareTableProb − 1) / 100`, one point below the table value.
+5. **Candidates.** Every `BLD_RareList` row whose Blade can be activated, whose condition passes (`GfGameCond::isGameCond`), that is not marked unselectable, and that is not already in the party (unless it was released).
+6. **Independent roll per candidate.** `chance% = Prob[group] × crystal.RareBladeRev × 0.01 × luckFactor`, multiplied by `BLD_IdeaProbRev[boosters + driver idea level] × 0.01` only for Blades whose attribute matches the chosen idea. `luckFactor = max(1, √luck × 0.013 + 0.95)`. The candidate is kept when `chance ≥ mtRandf2() × 100`.
+7. **Tiebreak.** Among the kept candidates: those matching the idea attribute (if any), then those with the lowest base probability, then one uniformly at random. A winner resets the pity points and becomes the result.
+8. **Pity**, only when no rare Blade was drawn. It fires when the pity points reach `CreateConfig[0x28] + assureCount × CreateConfig[0x29]` and a rare row is available whose assure column for the save's group is non-zero. It resets the points, increments the count, and picks among those rows by a roulette on their probabilities. **The column lookup is off by one** (matched code): `_gfbdb::getBLD_RareListAssure(id, index)` uses the getter table `{Assure1, Assure1, Assure2, Assure3, Assure4}` (`src/application/BF2/gf/data/gf_bdat_blade.cpp`), so groups 2 to 5 read the assure column of the group before, and `Assure5` is never read. The probability getter next to it uses `{Prob1, ..., Prob5}`.
+9. **Common Blade** when nothing rare came out (helper `0x7100304434`, about 10 KB). Power 0 to 15 from the `CmnBl_Power` row of the driver level, plus the crystal's `CommonPow`, plus (boosters + idea level) / 5, capped at 15. The crystal's `CommonID` fixes the common-list row; otherwise a `CommonList` row is drawn, weighted by `Ratio`, among rows whose idea mask and level range fit. Then attribute, weapon, race, gender, model, name, voice, arts, skills, field skills, trust quests and favourites, all from BDAT tables and `mtRand`/`mtRandf2`.
+10. **The two silhouettes** shown during the animation are picked from a separate list of up to four candidates: one available rare Blade matching the idea, one not matching, and two freshly generated common Blades. They never roll the rare attempt of step 4 and do not affect the result.
+11. Finally the result is marked valid and the achievement counter `SCOM_ACHIEV_INC::createBladeCreate()` is raised; `getResultBlade` / `setupSDataBlade` then build the save record.
+
+## Not decompiled yet
 
 | Function | Address | Size (bytes) | Role |
 |---|---|---|---|
-| `gf::GfBladeCreate::createBladeNewVersion()` | `0x7100302848` | 5132 | the draw itself: decides which Blade comes out of a crystal and boosters |
-| `gf::GfBladeCreate::setupSDataBlade(SDataBlade&, GfBladeCreateInfo const&)` | `0x7100301fd4` | 2060 | fills the save record of the new Blade from the result |
-| `gf::GfBladeCreateInfo::GfBladeCreateInfo()` | `0x71003011a4` | 1560 | constructor of the result object |
-| `gf::GfBladeCreateInfo::clear()` | `0x71003017c0` | 1728 | resets the result object |
+| `gf::GfBladeCreate::createBladeNewVersion()` | `0x7100302848` | 5132 | the draw (see above), with four local helpers at `0x7100303c54`, `0x71003042f0`, `0x7100304434`, `0x7100306ba8` |
 | `gf::GfDataBlade::getEnableCountForCreateBlade()` | `0x71002a15d8` | 164 | the number that must be non-zero for a creation |
 | `gf::GfMenuObjBladeCreate::CreationListener::reciveEvent` | `0x71003fadec` | 1824 | handler of the creation page |
 | `gf::GfMenuObjBladeCreate::seqCreateBuildBlade()` | `0x71003fc7e0` | 1192 | builds the Blade after the animation |
 | `gf::GfMenuObjBladeCreate::initialize()` | `0x71003f6e4c` | 5764 | sets up the screen |
 | `gf::SDataGame::SDataGame()` | `0x7100143f28` | 4408 | default values of the save data (so the initial value of the three counters above is not shown) |
-
-Open questions, which the draw should answer: how the idea levels, the crystal and the `BLD_*` tables combine into the Blade chosen; where the assure point and assure count are increased and reset; how the rare list columns are selected; how often a rare result occurs.
 
 ## See also
 
