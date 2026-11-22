@@ -37,7 +37,7 @@ What the pages enforce, all matched:
 
 ## Ideas
 
-The four idea types are the heart of the system. Every driver (`SDataDriver::unknown00`) and every Blade (`SDataBlade::unknown0c`) carries an `SDataIdea`: four entries, each with a point total and a level (`src/application/BF2/gf/data/gf_data_idea.h`).
+The four idea types are the heart of the system. Every driver (`SDataDriver::m_idea`, offset `0x00`) and every Blade (`SDataBlade::m_idea`, offset `0x0c`) carries an `SDataIdea`: four entries, each with a point total and a level (`src/application/BF2/gf/data/gf_data_idea.h`). The member name comes from the game's accessors `DataObjDriver::getIdea()` and `DataObjBlade::getIdea()`, which return its address.
 
 - **Points to level.** `GfDataIdea::calcLevel(point)` walks levels 1 to 10 and returns the last level whose needed point value does not exceed the points; the needed points come from the `NeedPoint` column of the `BLD_Idea` table through `GfBdatBlade::getBLD_IdeaNeedPoint` (`gf_data_idea.cpp`). The maximum level is 10 (`IDEA_LEVEL_UNKNOWN_10`, inferred name). `SDataIdea::setPoint` stores the points and recomputes the level.
 - **Which elements an idea covers.** `GfDataIdea::getIdeaAttribute` maps idea 0 to attribute ids 1 and 2, idea 1 to 3 and 6, idea 2 to 4 and 5, idea 3 to 7 and 8. The repository infers that the eight ids are the eight elements; the mapping itself is matched.
