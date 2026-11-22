@@ -1,6 +1,6 @@
 # Blade Creation (core crystal resonance)
 
-How the game lets you resonate a Core Crystal into a Blade, as far as the matched code shows it. The page separates what is **decompiled and matched** from what is **not decompiled yet**. The draw itself, the part that decides which Blade you get, is in the second group.
+How the game lets you resonate a Core Crystal into a Blade, as far as the matched code shows it. The draw itself, the part that decides which Blade you get, is matched: see "How the draw works". Some functions of the creation screen are not decompiled yet (last section).
 
 Reading guide: `Class::function` names are the game's own (from its symbol table); `path` is the file in the repository; "inferred" means the repository gives a member or constant a role from the way code uses it, not from a name the game ships (see [[Home]]). Snapshot: `main` at commit `a313ecb66`.
 
@@ -9,7 +9,7 @@ Reading guide: `Class::function` names are the game's own (from its symbol table
 - The creation screen is a six-page menu: driver, core crystal, boosters, confirm, creating, result.
 - A booster adds idea levels to one of the four idea types of the new Blade (`GfBladeCreate::setupAddBooster`).
 - Two pity counters (assure point, assure count) and a "rare blade appear type" live in the save data. The appear type is drawn once, from 1 to 5, when a game with no value is set up (`GfBladeManager::setupGame`).
-- No matched code increases either counter or reads one to take a decision: the accessors (`addAssurePoint`, `addAssureCount`, ...) have no matched caller. [INFERENCE] Their callers are in `GfBladeCreate::createBladeNewVersion`, which is not decompiled yet (see the last section).
+- The draw (`GfBladeCreate::createBladeNewVersion`) adds the crystal's `AssureP` to the assure point, resets it when a rare Blade comes out, and increments the assure count when the pity fires (see "How the draw works").
 
 ## The creation screen (`GfMenuObjBladeCreate`)
 
@@ -41,9 +41,9 @@ The four idea types are the heart of the system. Every driver (`SDataDriver::unk
 
 - **Points to level.** `GfDataIdea::calcLevel(point)` walks levels 1 to 10 and returns the last level whose needed point value does not exceed the points; the needed points come from the `NeedPoint` column of the `BLD_Idea` table through `GfBdatBlade::getBLD_IdeaNeedPoint` (`gf_data_idea.cpp`). The maximum level is 10 (`IDEA_LEVEL_UNKNOWN_10`, inferred name). `SDataIdea::setPoint` stores the points and recomputes the level.
 - **Which elements an idea covers.** `GfDataIdea::getIdeaAttribute` maps idea 0 to attribute ids 1 and 2, idea 1 to 3 and 6, idea 2 to 4 and 5, idea 3 to 7 and 8. The repository infers that the eight ids are the eight elements; the mapping itself is matched.
-- **Boosters.** `GfBladeCreate::setupAddBooster(booster)` appends the booster to a list that holds up to 128 entries, reads the booster's `Idea` and `Category` columns (`GfBdatItem::getBoosterIdea`, `getBoosterCategory`) and sets the level of that category in the creation info to `current level + idea` (`SDataIdea::setLevel`). So a booster raises one idea type by the number given in its table row. The matched code does not show who calls it (the caller is in a function not decompiled yet), so how many times it runs for a stack of boosters is not shown.
+- **Boosters.** `GfBladeCreate::setupAddBooster(booster)` appends the booster to a list that holds up to 128 entries, reads the booster's `Idea` and `Category` columns (`GfBdatItem::getBoosterIdea`, `getBoosterCategory`) and sets the level of that category in the creation info to `current level + idea` (`SDataIdea::setLevel`). So a booster raises one idea type by the number given in its table row. Who calls it for each booster is in the creation screen code, part of which is not decompiled yet.
 - **Idea levels in conditions.** Game conditions can require idea levels: `GfGameCond` compares `DataIdeaAcc::getLevel(idea)` of the party member with the per-idea level read by `GfBdatCond::getConditionIdeaIdeaLevel` (`src/application/BF2/gf/game/gf_game_cond.cpp`).
-- **Ratio helper.** `DataIdeaAcc::getSubRatio(level, offset, idea)` compares a required level with the current level (plus offset, clamped to 0 to 10) and returns a weight read from rows 1 to 9 of `BLD_CreateConfig`, multiplied by 0.1: a difference of 5 or more uses row 9, 4 row 8, 3 row 7, 2 row 6, 1 row 5, 0 row 4, -1 row 3, -2 row 2 and anything lower row 1. `DataIdeaAcc::getRatio` sums the four idea weights, rounds to nearest, then picks a value from rows 10 to 14 depending on whether the rounded sum is above 0, 1, 2 or 3 (`src/application/BF2/gf/data/gf_data_param_acc.cpp`). **No matched code calls these two functions**, so what they are used for is not shown. [INFERENCE] They are a candidate for the not-yet-decompiled blade draw, because the table they read is named `CreateConfig` and the class is the idea accessor.
+- **Ratio helper.** `DataIdeaAcc::getSubRatio(level, offset, idea)` compares a required level with the current level (plus offset, clamped to 0 to 10) and returns a weight read from rows 1 to 9 of `BLD_CreateConfig`, multiplied by 0.1: a difference of 5 or more uses row 9, 4 row 8, 3 row 7, 2 row 6, 1 row 5, 0 row 4, -1 row 3, -2 row 2 and anything lower row 1. `DataIdeaAcc::getRatio` sums the four idea weights, rounds to nearest, then picks a value from rows 10 to 14 depending on whether the rounded sum is above 0, 1, 2 or 3 (`src/application/BF2/gf/data/gf_data_param_acc.cpp`). The blade draw does not use these two functions (it uses `BLD_IdeaProbRev`), and no other matched code calls them.
 
 ## Randomness
 
@@ -69,7 +69,7 @@ GfDataBladeCreate::resetAssureCount();
 
 So the appear type is drawn once for a game whose stored value is 0 and then stays in the save; the assure count is reset to 0 at the same moment. A loaded save that already holds a non-zero type keeps it. `GfGameUtil::setupNewGameParam` copies all three values from a given `SDataGame` (used by `GfManager::setupPowerNewGame`), and both save and load go through the whole `SDataGame`, so the three values persist.
 
-The `BLD_RareList` table has five `Prob` columns and five `Assure` columns per row (`GfBdatBlade::getBLD_RareListProb1..5`, `getBLD_RareListAssure1..5`, and the indexed `getBLD_RareListProb(id, index)`, `getBLD_RareListAssure(id, index)`), plus `Blade` and `Condition`. Five columns of each against an appear type from 1 to 5 suggests the type picks the column. **That is an inference**: no matched code reads these accessors.
+The `BLD_RareList` table has five `Prob` columns and five `Assure` columns per row (`GfBdatBlade::getBLD_RareListProb1..5`, `getBLD_RareListAssure1..5`, and the indexed `getBLD_RareListProb(id, index)`, `getBLD_RareListAssure(id, index)`), plus `Blade` and `Condition`. The draw indexes both with `getRareBladeAppearType() - 1`, so the appear type picks the column (with the off-by-one of the `Assure` getter table described in step 8 below).
 
 ## Data tables involved
 
@@ -112,7 +112,7 @@ A created Blade ends up as an `SDataBlade` record (see [[Drivers-Blades-Party]] 
 
 ## How the draw works
 
-**Status.** The draw function `gf::GfBladeCreate::createBladeNewVersion()` (`0x7100302848`, 5,132 bytes) and its four local helpers are **not matched yet**: the steps below come from reading their machine code and pseudo code, not from byte-identical source, so details may still change. Only the pity-column point (step 8) rests on matched code.
+**Status.** The draw function `gf::GfBladeCreate::createBladeNewVersion()` (`0x7100302848`, 5,132 bytes) and its four local helpers are **matched** (byte-identical) in `src/application/BF2/gf/game/blade/gf_blade_manager.cpp`. Every step below is read from that code. For example, the rare attempt is `if (rareProb > ml::mtRand(100) + 1)`, the luck factor is `sqrtf(luck) * 0.01f * 1.3f + 0.95f` floored at 1, and the pity threshold is `assureBase + assureCount * assureStep` with `CreateConfig` values `0x28` and `0x29`.
 
 Inputs: the driver, the core crystal, the boosters (and their idea levels). Per save: the rare Blade group (1 to 5, rolled once at new game, see [[Random-Numbers]]), the assure point counter and the assure count.
 
@@ -132,7 +132,6 @@ Inputs: the driver, the core crystal, the boosters (and their idea levels). Per 
 
 | Function | Address | Size (bytes) | Role |
 |---|---|---|---|
-| `gf::GfBladeCreate::createBladeNewVersion()` | `0x7100302848` | 5132 | the draw (see above), with four local helpers at `0x7100303c54`, `0x71003042f0`, `0x7100304434`, `0x7100306ba8` |
 | `gf::GfDataBlade::getEnableCountForCreateBlade()` | `0x71002a15d8` | 164 | the number that must be non-zero for a creation |
 | `gf::GfMenuObjBladeCreate::CreationListener::reciveEvent` | `0x71003fadec` | 1824 | handler of the creation page |
 | `gf::GfMenuObjBladeCreate::seqCreateBuildBlade()` | `0x71003fc7e0` | 1192 | builds the Blade after the animation |
